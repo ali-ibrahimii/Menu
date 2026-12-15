@@ -1,106 +1,86 @@
-# راهنمای سئو — رستوران وطندار
+# راهنمای سئو سه‌زبانه — رستوران و فروشگاه سوغات وطندار
 
-این سند همراه با اصلاحات سئوی `app/layout.tsx` اضافه شده و مسیر کامل
-«بالا آمدن سایت در جست‌وجوی گوگل (مثلاً سرچ «وطندار»)» را توضیح می‌دهد.
-
----
-
-## ۱) چه چیزهایی درست شد؟
-
-| مورد | قبل | بعد |
-|---|---|---|
-| `robots.ts` و `sitemap.ts` | در **ریشهٔ پروژه** بودند و Next هرگز آن‌ها را نمی‌ساخت | به `app/` منتقل شدند؛ حالا `/robots.txt` و `/sitemap.xml` واقعاً منتشر می‌شوند |
-| favicon | همان `logo1.png` با حجم **۱.۸MB** | `favicon.ico` چندسایزی (۱۵KB) + آیکن‌های ۱۹۲/۵۱۲/ماسک‌بل |
-| تصویر اشتراک‌گذاری (OG) | `card-image.jpg` با ابعاد ۶۰۰۰×۴۰۰۰ و حجم ۱.۹MB | `og-image.jpg` استاندارد ۱۲۰۰×۶۳۰ (~۱۴۰KB) با لوگوی برند |
-| manifest PWA | `start_url: /admin` (!)، آیکن ۵۱۲ موجود نبود | `start_url: /`، آیکن‌های واقعی، `dir: rtl`، شورت‌کات منو و شعبه‌ها |
-| Structured Data | مقادیر placeholder مثل `+98-513-xxx-xxxx` و «آدرس دقیق رستوران» | از دیتابیس ساخته می‌شود: `WebSite` + `Organization` + یک `Restaurant` per شعبهٔ فعال + `Menu` کامل + `aggregateRating` واقعی از جدول `reviews` |
-| تگ‌های تکراری در `<head>` | آیکن/manifest/theme-color/verification هم در metadata و هم دستی | فقط Metadata API_next (بدون هیچ تگ دستی تکراری) |
-| تگ‌های تأییدیهٔ ساختگی | `yandex-verification-code` و `yahoo-verification-code` | حذف شدند (فقط تأییدیهٔ واقعی گوگل ماند) |
-| فونت سایت | `--font-sans` به فونتی اشاره می‌کرد که هرگز لود نمی‌شد → رندر فارسی با فونت پیش‌فرض مرورگر | وزیرمتن به‌صورت self-host با `next/font` (preload + بدون درخواست خارجی) |
-| متادیتای هر صفحه | نداشت | `canonical` + title/description اختصاصی برای `/menu`، `/branches`، `/about` و `noindex` برای `/admin`، `/login`، `/my-orders` |
-| تصاویر شعبه‌ها | ۷ تا ۲۱ **مگابایت** هر عکس (جمعاً ~۱۴۵MB در ریپو) | بهینه‌سازی به حداکثر ۲۰۰۰px (~۰.۴MB هر عکس) → کل `public/` از ۱۶۰MB به ۱۵MB |
-| صفحهٔ اصلی برای خزندهٔ بدون JS | خالی | بلوک `<noscript>` با عنوان، توضیح و لینک‌های داخلی |
+این سند معماری سئوی فنی و سه‌زبانهٔ سایت (فارسی / عربی / انگلیسی) را در همهٔ صفحات توضیح می‌دهد و چک‌لیست اتصال به گوگل سرچ کنسول و پروفایل کسب‌وکار گوگل را در اختیار شما می‌گذارد.
 
 ---
 
-## ۲) دامنهٔ اصلی (مهم‌ترین قدم فنی)
+## ۱) معماری سئوی سه‌زبانه روی تمام صفحات
 
-تمام آدرس‌های canonical، sitemap و JSON-LD از یک متغیر خوانده می‌شوند:
+سایت از سه زبان **فارسی (`fa-IR`، پیش‌فرض و `x-default`)**، **عربی (`ar`)** و **انگلیسی (`en`)** پشتیبانی می‌کند و هر صفحهٔ عمومی در هر سه زبان به‌صورت کامل روی سرور (SSR) رندر می‌شود:
 
-```
+| صفحه | مسیر پایه (فارسی) | نسخهٔ عربی | نسخهٔ انگلیسی | وضعیت ایندکس | اسکیمای اختصاصی صفحه |
+|---|---|---|---|---|---|
+| خانه | `/` | `/?lang=ar` | `/?lang=en` | `index, follow` | `WebPage` + `BreadcrumbList` |
+| منو و فروشگاه | `/menu` | `/menu?lang=ar` | `/menu?lang=en` | `index, follow` | `CollectionPage` + `BreadcrumbList` |
+| شعبه‌ها | `/branches` | `/branches?lang=ar` | `/branches?lang=en` | `index, follow` | `WebPage` + `BreadcrumbList` |
+| درباره ما | `/about` | `/about?lang=ar` | `/about?lang=en` | `index, follow` | `AboutPage` + `BreadcrumbList` |
+| ثبت سفارش | `/checkout` | `/checkout?lang=ar` | `/checkout?lang=en` | `index, follow` | `CheckoutPage` + `BreadcrumbList` |
+| تأیید سفارش | `/checkout/success` | `/checkout/success?lang=ar` | `/checkout/success?lang=en` | `noindex, nofollow` | — |
+| سفارش‌های من | `/my-orders` | — | — | `noindex, nofollow` + مسدود در `robots.txt` | — |
+| ورود / پنل مدیریت | `/login`, `/admin/*` | — | — | `noindex, nofollow` + مسدود در `robots.txt` | — |
+
+### چک‌لیست فنی پیاده‌سازی‌شده
+- **رندر سروری `<html lang>` و `<html dir>`:** فایل `proxy.ts` پارامتر `?lang=` را می‌خواند و از طریق هدر `x-site-lang` به `app/layout.tsx` می‌فرستد تا خروجی HTML سرور برای `?lang=en` دقیقاً `<html lang="en" dir="ltr">`، برای `?lang=ar` دقیقاً `<html lang="ar" dir="rtl">` و برای پیش‌فرض `<html lang="fa-IR" dir="rtl">` باشد.
+- **عناوین مستقل در هر زبان (`title.absolute`):** در `lib/seo.ts` عنوان هر صفحه در هر زبان به‌صورت مستقل تعریف شده تا پسوند فارسی هرگز به نسخه‌های انگلیسی و عربی اضافه نشود.
+- **تگ‌های `canonical` و `hreflang` هم‌خوان:** تمام صفحات عمومی دارای `canonical` خودارجاع برای هر زبان و چهار تگ `rel="alternate"` (`fa-IR`، `ar`، `en` و `x-default`) هستند. همین آدرس‌ها عیناً در `/sitemap.xml` نیز با تگ `xhtml:link` منتشر می‌شوند.
+- **Open Graph و Twitter Card محلی‌شده:** `og:locale` متناسب با زبان صفحه (`fa_IR` / `ar_AR` / `en_US`)، `og:locale:alternate` برای دو زبان دیگر، `og:site_name` محلی‌شده و تصویر استاندارد `1200×630` (`/og-image.jpg`).
+- **دادهٔ ساخت‌یافتهٔ دوکاناله (رستوران + فروشگاه سوغات):**
+  - `WebSite` با `inLanguage: ["fa", "ar", "en"]` و `SearchAction` متصل به `/menu?q={search_term_string}`.
+  - `Organization` با نام‌های جایگزین سه‌زبانه و `contactPoint` با `availableLanguage: ["fa", "ar", "en"]`.
+  - شعبه‌های رستوران به‌عنوان `schema.org/Restaurant` متصل به `Menu` و `MenuItem` (با `alternateName` سه‌زبانه) و شعبه‌های فروشگاهی (`SHOP_BRANCH_SLUGS`) به‌عنوان `["Store", "LocalBusiness"]` متصل به `OfferCatalog` و `Product` با واحد کیلوگرم (`unitCode: "KGM"`).
+  - `AggregateRating` واقعی از نظرات تأییدشدهٔ جدول `reviews`.
+- **پشتیبانی از خزنده‌های بدون جاوااسکریپت:** بلوک `<noscript>` در `app/page.tsx` به هر سه زبان رندر می‌شود و شامل لینک‌های داخلی به `/menu`، `/branches`، `/about`، `/checkout` و نسخه‌های زبانی است.
+- **بهینه‌سازی عملکرد و منابع:** فونت متغیر وزیرمتن self-host با `next/font`، آیکن‌های سبک، تصویر OG بهینه و حذف هدر `X-Powered-By`.
+
+---
+
+## ۲) دامنهٔ اصلی (مهم‌ترین قدم فنی در استقرار)
+
+تمام آدرس‌های `canonical`، `hreflang`، `sitemap.xml` و JSON-LD از یک متغیر محیطی خوانده می‌شوند:
+
+```env
 NEXT_PUBLIC_SITE_URL=https://دامنه-اصلی-شما
 ```
 
-- در Vercel: **Settings → Environment Variables** این مقدار را ست کنید و دوباره
-  Deploy بگیرید.
-- اگر دامنهٔ اختصاصی دارید (مثلاً `vatandar.ir`)، در تنظیمات دامنهٔ Vercel،
-  دامنهٔ `vatandar-menu.vercel.app` را با **Redirect** به دامنهٔ اصلی بفرستید
-  تا محتوا دو جا ایندکس نشود (Duplicate Content).
-- اگر متغیر را ست نکنید، همه‌چیز روی آدرس پیش‌فرض ورسل کار می‌کند.
-
-> نکته: متغیرهای `NEXT_PUBLIC_*` در زمان build جایگزین می‌شوند؛ بعد از تغییر
-> حتماً Redeploy کنید.
+- در Vercel: **Settings → Environment Variables** این مقدار را ست کنید و دوباره Deploy بگیرید.
+- اگر دامنهٔ اختصاصی دارید (مثلاً `vatandar.ir`)، دامنهٔ `vatandar-menu.vercel.app` را با Redirect 301 به دامنهٔ اصلی بفرستید تا محتوای تکراری (Duplicate Content) ایجاد نشود.
 
 ---
 
-## ۳) گوگل سرچ کنسول (۱۰ دقیقه، بیشترین اثر)
+## ۳) گوگل سرچ کنسول (Google Search Console)
 
-1. وارد <https://search.google.com/search-console> شوید.
-2. نوع property را **Domain** یا **URL prefix** دامنهٔ اصلی انتخاب کنید.
-   - تأییدیهٔ متا (`google-site-verification`) از قبل در `app/layout.tsx` هست؛
-     فایل `public/googleec72074d61f7d798.html` هم هنوز سر جایش است، پس تأیید
-     خودکار انجام می‌شود.
-3. از منوی **Sitemaps** آدرس `https://دامنه/sitemap.xml` را Submit کنید.
-4. برای سرعت ایندکس اولیه، آدرس‌های `/`، `/branches`، `/menu`، `/about` را
-   با **URL Inspection → Request Indexing** ثبت کنید.
-5. یک هفته بعد، بخش **Performance** را ببینید: کوئری‌هایی مثل «وطندار»،
-   «رستوران وطندار مشهد» باید impression بگیرند.
+1. وارد <https://search.google.com/search-console> شوید و دامنهٔ اصلی را ثبت کنید (تأییدیهٔ متا در `app/layout.tsx` و فایل `public/googleec72074d61f7d798.html` از قبل موجود است).
+2. از منوی **Sitemaps** آدرس `https://دامنه/sitemap.xml` را ثبت کنید.
+3. آدرس‌های اصلی (`/`, `/branches`, `/menu`, `/about`, `/checkout`) و نسخه‌های زبانی آن‌ها را با **URL Inspection → Request Indexing** بررسی کنید.
+4. در بخش **Performance** عملکرد کلیدواژه‌های فارسی، عربی و انگلیسی (از جمله کلیدواژه‌های رستوران و فروشگاه سوغات/خشکبار) را رصد کنید.
 
 ---
 
-## ۴) پروفایل کسب‌وکار گوگل (برای جست‌وجوی محلی حیاتی است)
+## ۴) پروفایل کسب‌وکار گوگل (Google Business Profile)
 
-برای اینکه در سرچ «وطندار» و «رستوران افغانی مشهد» در **نقشه و نتایج محلی**
-بالا بیایید:
-
-1. در <https://business.google.com> پروفایل «رستوران وطندار» بسازید.
-2. دسته‌بندی: `Afghan restaurant` / `Restaurant`.
-3. آدرس دقیق، تلفن، ساعت کاری و **لینک وب‌سایت = دامنهٔ اصلی** را وارد کنید.
-4. عکس فضای رستوران (همان عکس‌های `public/branch*`) اضافه کنید.
-5. از مشتری‌ها بخواهید روی پروفایل گوگل نظر بگذارند؛ این با
-   `aggregateRating` سایت هم‌افزایی می‌کند.
+برای دیده‌شدن در جست‌وجوهای محلی مشهد و نقشهٔ گوگل:
+1. در <https://business.google.com> پروفایل «رستوران وطندار» و در صورت تمایل پروفایل مستقل «فروشگاه سوغات وطندار» را ثبت کنید.
+2. دسته‌بندی اصلی: `Afghan restaurant` / `Restaurant` و برای مغازه: `Nut store` / `Souvenir store`.
+3. آدرس دقیق، تلفن، ساعت کاری، تصاویر واقعی و لینک وب‌سایت را وارد کنید.
 
 ---
 
-## ۵) از کجا چه چیزی را عوض کنم؟
+## ۵) مدیریت مرکزی سئو در کد
 
-همه‌چیز در **`lib/seo.ts`** متمرکز است:
-
-- `SITE_URL` ← از env خوانده می‌شود (دستی تغییر ندهید).
-- `SEO_DEFAULTS` ← شهر، استان، ساعت کاری (`opens`/`closes`)، نوع غذاها،
-  محدودهٔ قیمت و ضریب تبدیل تومان→ریال.
-- `DEFAULT_DESCRIPTION` و `KEYWORDS` ← متن توضیح و کلیدواژه‌ها.
-- `BRAND` ← نام برند به سه زبان.
-
-اطلاعات شعبه‌ها (نام، آدرس، تلفن، مختصات) و منو و امتیازها **از دیتابیس**
-خوانده می‌شوند؛ یعنی هر تغییری در پنل مدیریت، حداکثر تا **یک ساعت** بعد در
-Structured Data و sitemap منعکس می‌شود (کش `unstable_cache`).
+همهٔ تنظیمات سئو در **`lib/seo.ts`** متمرکز است:
+- `SITE_URL`: خوانده‌شده از `NEXT_PUBLIC_SITE_URL`.
+- `BRAND` و `SEO_DEFAULTS`: نام برند به ۳ زبان، شهر، مختصات جغرافیایی، ساعت کاری و تبدیل تومان→ریال.
+- `PAGE_SEO`: عنوان، توضیحات، کلیدواژه‌ها و برچسب Breadcrumb برای هر ۵ صفحهٔ عمومی در هر ۳ زبان (`fa`، `ar`، `en`).
+- `buildPageMetadataForPath` و `buildPageJsonLd`: تولید خودکار متادیتا و اسکیمای هر صفحه.
+- `getSeoData` + `buildJsonLd`: خواندن دادهٔ زندهٔ شعبه‌ها، غذاها، محصولات فروشگاهی و نظرات از Supabase (با کش ۱ ساعتهٔ `unstable_cache`).
 
 ---
 
 ## ۶) تست‌های سریع بعد از هر دیپلوی
 
-- دادهٔ ساخت‌یافته: <https://search.google.com/test/rich-results>
-- کیفیت فنی و سرعت: <https://pagespeed.web.dev> (هدف: LCP < ۲.۵s)
-- پیش‌نمایش اشتراک‌گذاری: <https://www.opengraph.xyz>
-- بررسی دستی: `https://دامنه/robots.txt` و `https://دامنه/sitemap.xml`
-
----
-
-## ۷) رفتار صفحهٔ اصلی (تصمیم شما حفظ شد)
-
-مسیر `/` همچنان کاربرِ بدون شعبهٔ انتخاب‌شده را به `/branches` می‌فرستد.
-به همین دلیل `/branches` عملاً صفحهٔ فرود خزنده‌هاست و متادیتای برند-محور
-گرفته است. اگر روزی خواستید صفحهٔ اصلی محتوای مستقل داشته باشد، کافیست
-ریدایرکت در `components/hooks/useBranchData.ts` را بردارید؛ زیرساخت متادیتا
-و Structured Data از قبل آماده است.
+- تست Rich Results و JSON-LD: <https://search.google.com/test/rich-results>
+- تست سرعت و Core Web Vitals: <https://pagespeed.web.dev>
+- تست پیش‌نمایش اشتراک‌گذاری (OG / Twitter): <https://www.opengraph.xyz>
+- بررسی دستی آدرس‌ها:
+  - `/robots.txt` و `/sitemap.xml`
+  - `/menu`، `/menu?lang=ar` و `/menu?lang=en` (بررسی `<html lang/dir>`، `<title>`، `canonical` و `hreflang`)

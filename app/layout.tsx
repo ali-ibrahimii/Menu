@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { headers } from "next/headers";
 import localFont from "next/font/local";
 import "../styles/globals.css";
 import { LanguageProvider } from "@/contexts/LanguageContext";
@@ -16,30 +17,44 @@ import {
   DEFAULT_DESCRIPTION,
   KEYWORDS,
   SEO_DEFAULTS,
+  SEO_LANGUAGE_DIRS,
+  SEO_LANGUAGE_TAGS,
   buildJsonLd,
+  buildLanguageAlternates,
   getSeoData,
+  parseSeoLanguage,
+  type SeoLanguage,
 } from "@/lib/seo";
 
 /**
  * فونت اصلی سایت (وزیرمتن — فونت متغیر، self-host شده)
- * قبلاً --font-sans در globals.css به فونتی اشاره می‌کرد که هرگز لود نمی‌شد؛
- * نتیجه‌اش رندر فارسی با فونت پیش‌فرض مرورگر و CLS بود.
  */
 const vazirmatn = localFont({
-  src: [{ path: "../public/fonts/Vazirmatn-Variable.woff2", weight: "100 900", style: "normal" }],
+  src: [
+    {
+      path: "../public/fonts/Vazirmatn-Variable.woff2",
+      weight: "100 900",
+      style: "normal",
+    },
+  ],
   variable: "--font-vazirmatn",
   display: "swap",
-  fallback: ["Tahoma", "Segoe UI", "Noto Sans Arabic", "system-ui", "sans-serif"],
+  fallback: [
+    "Tahoma",
+    "Segoe UI",
+    "Noto Sans Arabic",
+    "system-ui",
+    "sans-serif",
+  ],
 });
 
 /* ================================ متادیتا ================================ */
 
 export const metadata: Metadata = {
-  // دامنهٔ canonical — با NEXT_PUBLIC_SITE_URL قابل تغییر (lib/seo.ts)
   metadataBase: new URL(SITE_URL),
 
   title: {
-    default: `${BRAND.fa} ${SEO_DEFAULTS.city} | منوی دیجیتال و سفارش آنلاین غذا`,
+    default: `${BRAND.fa} ${SEO_DEFAULTS.city} | منوی دیجیتال و سفارش آنلاین`,
     template: `%s | ${BRAND.fa}`,
   },
 
@@ -47,12 +62,11 @@ export const metadata: Metadata = {
 
   applicationName: BRAND.fa,
 
-  // آدرس canonical صفحهٔ ریشه (بقیهٔ صفحات در layout هر مسیر تنظیم می‌شوند)
   alternates: {
     canonical: "/",
+    languages: buildLanguageAlternates("/"),
   },
 
-  // دستور صریح به خزنده‌ها + تنظیمات googlebot برای پیش‌نمایش بزرگ تصاویر
   robots: {
     index: true,
     follow: true,
@@ -71,14 +85,15 @@ export const metadata: Metadata = {
   creator: "Ali Ibrahimi",
   publisher: BRAND.fa,
 
-  // آیکون‌ها — فایل‌های سبک و واقعی (قبلاً favicon همان logo1.png با حجم ۱.۸MB بود!)
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "48x48" },
       { url: "/icons/icon-192.png", type: "image/png", sizes: "192x192" },
       { url: "/icons/icon-512.png", type: "image/png", sizes: "512x512" },
     ],
-    apple: [{ url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" }],
+    apple: [
+      { url: "/apple-touch-icon.png", sizes: "180x180", type: "image/png" },
+    ],
     shortcut: ["/favicon.ico"],
   },
 
@@ -87,11 +102,11 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     siteName: BRAND.fa,
-    title: `${BRAND.fa} ${SEO_DEFAULTS.city} | منوی دیجیتال و سفارش آنلاین غذا`,
+    title: `${BRAND.fa} ${SEO_DEFAULTS.city} | منوی دیجیتال و سفارش آنلاین`,
     description: DEFAULT_DESCRIPTION,
     url: SITE_URL,
     locale: "fa_IR",
-    alternateLocale: ["en_US", "ar_AR"],
+    alternateLocale: ["ar_AR", "en_US"],
     images: [
       {
         url: "/og-image.jpg",
@@ -104,12 +119,11 @@ export const metadata: Metadata = {
 
   twitter: {
     card: "summary_large_image",
-    title: `${BRAND.fa} ${SEO_DEFAULTS.city} | منوی دیجیتال و سفارش آنلاین غذا`,
+    title: `${BRAND.fa} ${SEO_DEFAULTS.city} | منوی دیجیتال و سفارش آنلاین`,
     description: DEFAULT_DESCRIPTION,
     images: ["/og-image.jpg"],
   },
 
-  // فقط تأییدیهٔ واقعی گوگل سرچ کنسول (کدهای ساختگی yandex/yahoo حذف شدند)
   verification: {
     google: "googleec72074d61f7d798",
   },
@@ -128,7 +142,6 @@ export const metadata: Metadata = {
     email: true,
   },
 
-  // تگ‌های جغرافیایی برای جست‌وجوی محلی
   other: {
     "geo.region": SEO_DEFAULTS.geoRegion,
     "geo.placename": "Mashhad",
@@ -141,7 +154,6 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
-  // زوم باید برای دسترسی‌پذیری آزاد بماند
   maximumScale: 5,
   userScalable: true,
   viewportFit: "cover",
@@ -151,48 +163,62 @@ export const viewport: Viewport = {
 
 /* ================================ لایهٔ ریشه ================================ */
 
+async function resolveRequestLanguage(): Promise<SeoLanguage> {
+  try {
+    const reqHeaders = await headers();
+    return parseSeoLanguage(reqHeaders.get("x-site-lang"));
+  } catch {
+    return "fa";
+  }
+}
+
 export default async function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
-  // Structured Data واقعی از دیتابیس (کش‌شده برای یک ساعت)
-  const seoData = await getSeoData();
-  const jsonLd = buildJsonLd(seoData);
+  const [seoData, seoLang] = await Promise.all([
+    getSeoData(),
+    resolveRequestLanguage(),
+  ]);
+  const jsonLd = buildJsonLd(seoData, seoLang);
 
-  // پیش‌اتصال به میزبان تصاویر سوپابیس برای بهبود LCP
   const supabaseOrigin = process.env.NEXT_PUBLIC_SUPABASE_URL
     ? new URL(process.env.NEXT_PUBLIC_SUPABASE_URL).origin
     : null;
 
   return (
     <html
-      lang="fa"
-      dir="rtl"
+      lang={SEO_LANGUAGE_TAGS[seoLang]}
+      dir={SEO_LANGUAGE_DIRS[seoLang]}
       className={`dark ${vazirmatn.variable}`}
       suppressHydrationWarning
     >
       <body className="bg-white text-slate-950 antialiased dark:bg-black dark:text-white">
-        {/* Structured Data — بدون هیچ تگ دستی تکراری در head */}
+        {/* Structured Data سراسری سه‌زبانه (رستوران + فروشگاه سوغات) */}
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
         />
 
         {supabaseOrigin && (
-          <link rel="preconnect" href={supabaseOrigin} crossOrigin="anonymous" />
+          <link
+            rel="preconnect"
+            href={supabaseOrigin}
+            crossOrigin="anonymous"
+          />
         )}
 
         <Providers>
           <AOSProvider>
             <ThemeProvider>
-              <LanguageProvider>
+              <LanguageProvider initialLanguage={seoLang}>
                 <BranchProvider>
                   <AdminAuthProvider>
                     <Toaster position="top-center" />
                     {children}
-                    <Analytics /> {/* آنالیز بازدیدها */}
-                    <VisitTracker /> {/* ردیابی بازدیدها */}
+                    <Analytics />
+                    <VisitTracker />
                   </AdminAuthProvider>
                 </BranchProvider>
               </LanguageProvider>

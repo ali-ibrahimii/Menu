@@ -7,8 +7,8 @@ export default function Footer() {
   return (
     <footer>
       <div className="text-center dark:text-gray-200 text-sm py-6 mt-6 opacity-70">
-        <p>{selectedBranch?.name_fa || selectedBranch?.name_en}</p>© 2025
-        Vatandar Restaurant
+        <p>{selectedBranch?.name_fa || selectedBranch?.name_en}</p>©{" "}
+        {new Date().getFullYear()} Vatandar Restaurant
       </div>
     </footer>
   );

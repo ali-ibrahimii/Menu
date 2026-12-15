@@ -27,7 +27,7 @@ export default function LanguageSwitcher() {
           onValueChange={(value) => setLanguage(value as "fa" | "ar" | "en")}
         >
           <DropdownMenuRadioItem value="fa">فارسی</DropdownMenuRadioItem>
-          <DropdownMenuRadioItem value="ar">العربیه</DropdownMenuRadioItem>
+          <DropdownMenuRadioItem value="ar">العربية</DropdownMenuRadioItem>
           <DropdownMenuRadioItem value="en">English</DropdownMenuRadioItem>
         </DropdownMenuRadioGroup>
       </DropdownMenuContent>
