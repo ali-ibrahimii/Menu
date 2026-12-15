@@ -9,6 +9,20 @@ import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
 import { FullPageLoader } from "@/components/Loader";
 import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  Receipt80mm,
+  type ReceiptItem,
+  buildCustomerReceiptHtml,
+  buildKitchenReceiptHtml,
+  openReceiptPrintWindow,
+} from "@/components/Receipt80mm";
+import {
   BellRing,
   Bike,
   Store,
@@ -21,7 +35,19 @@ import {
   Trash2,
   Eye,
   Package,
+  Printer,
+  ChefHat,
 } from "lucide-react";
+
+const STATUS_LABELS_FA: Record<string, string> = {
+  pending: "در انتظار تأیید",
+  confirmed: "تأیید شده",
+  preparing: "در حال آماده‌سازی",
+  ready: "آماده تحویل",
+  delivered: "تحویل شده",
+  paid: "پرداخت شده",
+  cancelled: "لغو شده",
+};
 
 type Order = {
   id: string;
@@ -36,11 +62,12 @@ type Order = {
   final_price: number;
   status: string;
   payment_method: string;
+  payment_status?: string;
   notes: string | null;
   inter_city_city: string | null;
   is_printed: boolean;
   created_at: string;
-  items: any[];
+  items: ReceiptItem[];
 };
 
 type NotificationItem = {
@@ -57,9 +84,11 @@ const theme = {
 
 const playSound = () => {
   try {
-    const ctx = new (
-      window.AudioContext || (window as any).webkitAudioContext
-    )();
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext })
+        .webkitAudioContext;
+    const ctx = new AudioCtx();
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.frequency.value = 880;
@@ -148,7 +177,9 @@ export default function AdminOrdersWithNotifications() {
       Notification.requestPermission();
     }
     const saved = localStorage.getItem("notif_sound");
-    if (saved !== null) setSoundEnabled(saved === "true");
+    if (saved !== null) {
+      queueMicrotask(() => setSoundEnabled(saved === "true"));
+    }
   }, []);
 
   useEffect(() => {
@@ -161,12 +192,22 @@ export default function AdminOrdersWithNotifications() {
       .select("*")
       .order("created_at", { ascending: false })
       .limit(100);
-    setOrders((data as any) || []);
+    setOrders((data as Order[]) || []);
     setIsInitialLoading(false);
   };
 
   useEffect(() => {
-    fetchOrders();
+    let active = true;
+    supabase
+      .from("orders")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(100)
+      .then(({ data }) => {
+        if (!active) return;
+        setOrders((data as Order[]) || []);
+        setIsInitialLoading(false);
+      });
     const channel = supabase
       .channel("orders-notifications")
       .on(
@@ -187,8 +228,8 @@ export default function AdminOrdersWithNotifications() {
           if (soundEnabled) playSound();
           if ("vibrate" in navigator) navigator.vibrate([200, 100, 200]);
 
-          toast(`🔔 سفارش جدید - ${newOrder.customer_name}`, {
-            description: `${orderTypeLabel(newOrder)} • ${Number(newOrder.final_price || 0).toLocaleString()} ؋`,
+          toast(`سفارش جدید - ${newOrder.customer_name}`, {
+            description: `${orderTypeLabel(newOrder)} • ${Number(newOrder.final_price || 0).toLocaleString("fa-IR")} تومان`,
             duration: 8000,
             action: { label: "مشاهده", onClick: () => setSelected(newOrder) },
           });
@@ -198,8 +239,8 @@ export default function AdminOrdersWithNotifications() {
             Notification.permission === "granted"
           ) {
             new Notification(`سفارش جدید - ${newOrder.customer_name}`, {
-              body: `${orderTypeLabel(newOrder)} - ${Number(newOrder.final_price).toLocaleString()} تومان`,
-              icon: "/logo1.png",
+              body: `${orderTypeLabel(newOrder)} - ${Number(newOrder.final_price).toLocaleString("fa-IR")} تومان`,
+              icon: "/logo.png",
               tag: newOrder.id,
             });
           }
@@ -221,6 +262,7 @@ export default function AdminOrdersWithNotifications() {
       )
       .subscribe();
     return () => {
+      active = false;
       supabase.removeChannel(channel);
     };
   }, [soundEnabled]);
@@ -283,72 +325,52 @@ export default function AdminOrdersWithNotifications() {
       else if (d >= weekAgo) groups["این هفته"].push(o);
       else groups["قدیمی‌تر"].push(o);
     });
-    return Object.entries(groups).filter(([_, list]) => list.length > 0);
+    return Object.entries(groups).filter(([, list]) => list.length > 0);
   }, [filteredOrders]);
 
   const markAllRead = () =>
     setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
   const clearNotifications = () => setNotifications([]);
 
+  const printCustomerReceipt = (order: Order) => {
+    const html = buildCustomerReceiptHtml(order, { lang: "fa" });
+    if (!openReceiptPrintWindow(html)) {
+      toast.error("مرورگر پنجره چاپ را مسدود کرد. لطفاً Pop-up را مجاز کنید.");
+    }
+  };
+
+  const printKitchenReceipt = (order: Order) => {
+    const html = buildKitchenReceiptHtml(order);
+    if (!openReceiptPrintWindow(html)) {
+      toast.error("مرورگر پنجره چاپ را مسدود کرد. لطفاً Pop-up را مجاز کنید.");
+    }
+  };
+
   const handleApprove = async (order: Order, next: string) => {
+    const updatePayload: Record<string, string> = { status: next };
+    if (next === "paid") {
+      updatePayload.payment_status = "paid";
+    }
     const { error } = await supabase
       .from("orders")
-      .update({ status: next })
+      .update(updatePayload)
       .eq("id", order.id);
     if (!error) {
-      toast.success(`وضعیت: ${next}`);
+      const updatedOrder: Order = {
+        ...order,
+        status: next,
+        ...(next === "paid" ? { payment_status: "paid" } : {}),
+      };
+      toast.success(`وضعیت سفارش: ${STATUS_LABELS_FA[next] || next}`);
       fetchOrders();
       if (next === "paid") {
-        setSelected(order);
+        printCustomerReceipt(updatedOrder);
         setTimeout(() => {
-          // فاکتور مشتری
-          const customerEl = document.getElementById("receipt-customer");
-          if (customerEl) {
-            const w1 = window.open("", "_blank", "width=400,height=600");
-            if (w1) {
-              w1.document.write(`
-                <html>
-                  <head>
-                    <title>فاکتور مشتری ${order.id.slice(0, 8)}</title>
-                    <style>
-                      @page { size: 80mm auto; margin: 0; }
-                      body { margin: 0; padding: 0; background: white; display: flex; justify-content: center; font-family: Tahoma, monospace; }
-                      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                    </style>
-                  </head>
-                  <body onload="window.print(); window.onafterprint = () => window.close();">
-                    ${customerEl.innerHTML}
-                  </body>
-                </html>
-              `);
-              w1.document.close();
-            }
-          }
-          // فاکتور آشپزخانه
-          const kitchenEl = document.getElementById("receipt-kitchen");
-          if (kitchenEl) {
-            const w2 = window.open("", "_blank", "width=400,height=600");
-            if (w2) {
-              w2.document.write(`
-                <html>
-                  <head>
-                    <title>فاکتور آشپزخانه ${order.id.slice(0, 8)}</title>
-                    <style>
-                      @page { size: 80mm auto; margin: 0; }
-                      body { margin: 0; padding: 0; background: white; display: flex; justify-content: center; font-family: Tahoma, monospace; }
-                      * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                    </style>
-                  </head>
-                  <body onload="window.print(); window.onafterprint = () => window.close();">
-                    ${kitchenEl.innerHTML}
-                  </body>
-                </html>
-              `);
-              w2.document.close();
-            }
-          }
-        }, 300);
+          printKitchenReceipt(updatedOrder);
+        }, 350);
       }
+    } else {
+      toast.error("خطا در بروزرسانی وضعیت سفارش");
     }
   };
 
@@ -448,7 +470,7 @@ export default function AdminOrdersWithNotifications() {
                               {orderTypeLabel(n.order)}
                             </p>
                             <p className="text-xs opacity-70 truncate">
-                              {Number(n.order.final_price).toLocaleString()} ؋ -{" "}
+                              {Number(n.order.final_price).toLocaleString("fa-IR")} تومان -{" "}
                               {new Date(n.time).toLocaleTimeString(
                                 "fa-IR-u-nu-latn",
                               )}
@@ -520,15 +542,17 @@ export default function AdminOrdersWithNotifications() {
               <div className="flex items-center gap-1.5">
                 <Calendar size={12} className="opacity-50" />
                 <span className="text-xs font-bold opacity-60">تاریخ:</span>
-                {[
-                  { k: "all", l: "همه" },
-                  { k: "today", l: "امروز" },
-                  { k: "yesterday", l: "دیروز" },
-                  { k: "week", l: "هفته" },
-                ].map((f) => (
+                {(
+                  [
+                    { k: "all", l: "همه" },
+                    { k: "today", l: "امروز" },
+                    { k: "yesterday", l: "دیروز" },
+                    { k: "week", l: "هفته" },
+                  ] as const
+                ).map((f) => (
                   <button
                     key={f.k}
-                    onClick={() => setFilterDate(f.k as any)}
+                    onClick={() => setFilterDate(f.k)}
                     className={`px-3 py-1.5 rounded-full text-xs font-bold transition-all ${filterDate === f.k ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900" : "bg-black/5 dark:bg-white/5"}`}
                   >
                     {f.l}
@@ -540,15 +564,17 @@ export default function AdminOrdersWithNotifications() {
               <div className="flex items-center gap-1.5">
                 <Bike size={12} className="opacity-50" />
                 <span className="text-xs font-bold opacity-60">نوع:</span>
-                {[
-                  { k: "all", l: "همه" },
-                  { k: "dine_in", l: "داخل 🍽️" },
-                  { k: "delivery", l: "بیرون‌بر 🛵" },
-                  { k: "inter_city", l: "شهر دیگر 📦" },
-                ].map((f) => (
+                {(
+                  [
+                    { k: "all", l: "همه" },
+                    { k: "dine_in", l: "داخل 🍽️" },
+                    { k: "delivery", l: "بیرون‌بر 🛵" },
+                    { k: "inter_city", l: "شهر دیگر 📦" },
+                  ] as const
+                ).map((f) => (
                   <button
                     key={f.k}
-                    onClick={() => setFilterType(f.k as any)}
+                    onClick={() => setFilterType(f.k)}
                     className={`px-3 py-1.5 rounded-full text-xs font-bold ${filterType === f.k ? "bg-emerald-600 text-white" : "bg-black/5 dark:bg-white/5"}`}
                   >
                     {f.l}
@@ -557,15 +583,17 @@ export default function AdminOrdersWithNotifications() {
               </div>
               <div className="flex items-center gap-1.5 ms-2">
                 <span className="text-xs font-bold opacity-60">وضعیت:</span>
-                {[
-                  { k: "all", l: "همه" },
-                  { k: "pending", l: "در انتظار" },
-                  { k: "confirmed", l: "تایید" },
-                  { k: "paid", l: "پرداخت" },
-                ].map((f) => (
+                {(
+                  [
+                    { k: "all", l: "همه" },
+                    { k: "pending", l: "در انتظار" },
+                    { k: "confirmed", l: "تایید" },
+                    { k: "paid", l: "پرداخت" },
+                  ] as const
+                ).map((f) => (
                   <button
                     key={f.k}
-                    onClick={() => setFilterStatus(f.k as any)}
+                    onClick={() => setFilterStatus(f.k)}
                     className={`px-3 py-1.5 rounded-full text-xs font-bold ${filterStatus === f.k ? "bg-blue-600 text-white" : "bg-black/5 dark:bg-white/5"}`}
                   >
                     {f.l}
@@ -623,11 +651,11 @@ export default function AdminOrdersWithNotifications() {
                                   </span>
                                 </p>
                                 <p className="text-xs opacity-60 truncate font-bold">
-                                  {order.final_price?.toLocaleString()} تومان •{" "}
+                                  {Number(order.final_price || 0).toLocaleString("fa-IR")} تومان •{" "}
                                   {new Date(
                                     order.created_at,
                                   ).toLocaleTimeString("fa-IR-u-nu-latn")}{" "}
-                                  • {order.status}
+                                  • {STATUS_LABELS_FA[order.status] || order.status}
                                 </p>
                               </div>
                             </div>
@@ -678,193 +706,62 @@ export default function AdminOrdersWithNotifications() {
           )}
         </div>
 
-        <div style={{ position: "absolute", left: "-9999px", top: "-9999px" }}>
-          {/* فاکتور مشتری (با قیمت، آدرس، شماره تماس) */}
-          <div id="receipt-customer">
-            {selected && (
-              <div
-                style={{
-                  width: "300px",
-                  fontFamily: "monospace, Tahoma",
-                  fontSize: "12px",
-                  padding: "8px",
-                  direction: "rtl",
-                  background: "white",
-                  color: "black",
-                }}
-              >
-                <div
-                  style={{
-                    textAlign: "center",
-                    borderBottom: "2px dashed black",
-                    paddingBottom: "8px",
-                    marginBottom: "8px",
-                  }}
-                >
-                  <div style={{ fontWeight: "900", fontSize: "16px" }}>
-                    رستوران وطندار
-                  </div>
-                  <div style={{ fontSize: "10px" }}>VATANDAR RESTAURANT</div>
-                  <div style={{ fontSize: "10px", marginTop: "4px" }}>
-                    {new Date().toLocaleString("fa-IR")}
-                  </div>
-                  <div style={{ fontSize: "10px" }}>شماره: {selected.id.slice(0, 8)}</div>
-                </div>
-                <div style={{ fontSize: "11px", marginBottom: "8px", lineHeight: "1.6" }}>
-                  <div>مشتری: {selected.customer_name}</div>
-                  {selected.customer_phone && <div>تماس: {selected.customer_phone}</div>}
-                  <div>
-                    نوع:{" "}
-                    {selected.order_type === "delivery"
-                      ? "بیرون‌بر 🛵"
-                      : selected.order_type === "inter_city"
-                        ? `ارسال به شهر دیگر 📦`
-                        : `داخل - میز ${selected.table_number || "-"}`}
-                  </div>
-                  {selected.delivery_address && <div>آدرس: {selected.delivery_address}</div>}
-                  {selected.order_type === "inter_city" && selected.inter_city_city && <div>شهر مقصد: {selected.inter_city_city}</div>}
-                  {(selected.items || []).some((it: any) => it.is_store_item) && (
-                    <div style={{ color: "#2563eb", fontWeight: "bold", marginTop: "4px" }}>⚡ شامل محصولات فروشگاهی</div>
-                  )}
-                  <div>
-                    پرداخت: {selected.payment_method === "online" ? "آنلاین 💳" : "نقدی 💵"} • {selected.status}
-                  </div>
-                </div>
-                <div
-                  style={{
-                    borderTop: "1px dashed black",
-                    borderBottom: "1px dashed black",
-                    padding: "6px 0",
-                    margin: "8px 0",
-                  }}
-                >
-                  {(selected.items || []).map((item: any, i: number) => (
-                    <div
-                      key={i}
-                      style={{
-                        display: "flex",
-                        justifyContent: "space-between",
-                        fontSize: "11px",
-                        padding: "2px 0",
-                      }}
-                    >
-                      <span style={{ flex: 1 }}>
-                        {item.is_store_item ? "🛒 " : "🍽️ "}{item.name_fa}
-                        {item.variant_label_fa ? ` (${item.variant_label_fa})` : ""} x{item.quantity}
-                      </span>
-                      <span style={{ fontWeight: "bold" }}>
-                        {(item.price * item.quantity).toLocaleString()}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-                <div style={{ fontSize: "11px" }}>
-                  <div style={{ display: "flex", justifyContent: "space-between" }}>
-                    <span>جمع جزء</span>
-                    <span>{Number(selected.total_price || 0).toLocaleString()}</span>
-                  </div>
-                  {Number(selected.delivery_fee) > 0 && (
-                    <div style={{ display: "flex", justifyContent: "space-between" }}>
-                      <span>ارسال</span>
-                      <span>{Number(selected.delivery_fee).toLocaleString()}</span>
-                    </div>
-                  )}
-                  <div
-                    style={{
-                      display: "flex",
-                      justifyContent: "space-between",
-                      fontWeight: "900",
-                      fontSize: "13px",
-                      borderTop: "1px solid black",
-                      marginTop: "4px",
-                      paddingTop: "4px",
-                    }}
+        <Dialog
+          open={Boolean(selected)}
+          onOpenChange={(open) => {
+            if (!open) setSelected(null);
+          }}
+        >
+          <DialogContent
+            dir="rtl"
+            className="max-w-md max-h-[90vh] overflow-y-auto rounded-3xl bg-[#fff8ed] dark:bg-slate-900 border-black/10 dark:border-white/10 p-5"
+          >
+            <DialogHeader className="text-right space-y-1">
+              <DialogTitle className="text-lg font-black flex items-center justify-between">
+                <span>پیش‌نمایش فاکتور سفارش</span>
+                {selected && (
+                  <span
+                    dir="ltr"
+                    className="font-mono text-xs bg-black/5 dark:bg-white/10 px-2.5 py-1 rounded-full"
                   >
-                    <span>قابل پرداخت</span>
-                    <span>
-                      {Number(
-                        selected.final_price || selected.total_price || 0,
-                      ).toLocaleString()}{" "}
-                      ؋
-                    </span>
-                  </div>
-                </div>
-                {selected.notes && (
-                  <div
-                    style={{
-                      marginTop: "8px",
-                      fontSize: "11px",
-                      borderTop: "1px dashed black",
-                      paddingTop: "6px",
-                    }}
-                  >
-                    <div style={{ fontWeight: "bold" }}>یادداشت:</div>
-                    <div>{selected.notes}</div>
-                  </div>
+                    #{selected.id.slice(0, 8).toUpperCase()}
+                  </span>
                 )}
-                <div
-                  style={{
-                    textAlign: "center",
-                    marginTop: "12px",
-                    borderTop: "2px dashed black",
-                    paddingTop: "8px",
-                    fontSize: "10px",
-                  }}
-                >
-                  <div>با تشکر از شما</div>
-                  <div style={{ marginTop: "4px" }}>***</div>
-                </div>
-              </div>
-            )}
-          </div>
+              </DialogTitle>
+              <DialogDescription className="text-xs text-slate-600 dark:text-slate-400">
+                چاپ نسخه مشتری یا فیش آشپزخانه با قالب ۸۰ میلی‌متری بدون تصویر و استیکر
+              </DialogDescription>
+            </DialogHeader>
 
-          {/* فاکتور آشپزخانه (بدون قیمت کلی، فقط آیتم‌ها و تعداد برای تایید) */}
-          <div id="receipt-kitchen">
             {selected && (
-              <div
-                style={{
-                  width: "300px",
-                  fontFamily: "monospace, Tahoma",
-                  fontSize: "13px",
-                  padding: "10px",
-                  direction: "rtl",
-                  background: "#fff",
-                  color: "#000",
-                  border: "2px solid #000",
-                }}
-              >
-                <div style={{ textAlign: "center", fontWeight: "900", fontSize: "18px", borderBottom: "2px dashed #000", paddingBottom: "8px", marginBottom: "8px" }}>
-                  آشپزخانه — رستوران وطندار
+              <div className="space-y-4 mt-2">
+                <div className="rounded-2xl bg-neutral-200/70 dark:bg-slate-950/70 p-3 flex justify-center">
+                  <Receipt80mm order={selected} lang="fa" />
                 </div>
-                <div style={{ fontSize: "11px", marginBottom: "6px" }}>
-                  <div>سفارش: <b>{selected.id.slice(0, 8).toUpperCase()}</b></div>
-                  <div>مشتری: <b>{selected.customer_name}</b></div>
-                  <div>نوع: <b>{selected.order_type === "delivery" ? "بیرون‌بر 🛵" : selected.order_type === "inter_city" ? "ارسال شهر دیگر 📦" : `داخل - میز ${selected.table_number || "-"}`}</b></div>
-                  {selected.customer_phone && <div>تلفن: <b>{selected.customer_phone}</b></div>}
-                  {selected.delivery_address && <div>آدرس: <b>{selected.delivery_address}</b></div>}
-                  {selected.order_type === "inter_city" && selected.inter_city_city && <div>شهر مقصد: <b>{selected.inter_city_city}</b></div>}
-                  {selected.notes && <div>یادداشت: <b>{selected.notes}</b></div>}
-                  <div>زمان: <b>{new Date(selected.created_at).toLocaleString("fa-IR")}</b></div>
-                </div>
-                <div style={{ borderTop: "2px dashed #000", borderBottom: "2px dashed #000", padding: "6px 0", margin: "6px 0" }}>
-                  <div style={{ fontWeight: "900", marginBottom: "4px", fontSize: "14px" }}>اقلام سفارش:</div>
-                  {(selected.items || []).map((it: any, i: number) => (
-                    <div key={i} style={{ display: "flex", justifyContent: "space-between", padding: "3px 0", borderBottom: "1px dashed #ccc", fontSize: "12px" }}>
-                      <span>{it.is_store_item ? "📦 " : "🍽️ "}{it.name_fa}{it.variant_label_fa ? ` (${it.variant_label_fa})` : ""} × {it.quantity}</span>
-                      {it.notes && <span style={{ color: "red", fontSize: "10px" }}>({it.notes})</span>}
-                    </div>
-                  ))}
-                </div>
-                <div style={{ textAlign: "center", fontWeight: "bold", fontSize: "12px", borderTop: "2px dashed #000", paddingTop: "6px" }}>
-                  صندوق‌دار: لطفاً قبل از ارسال بررسی شود — وضعیت: {selected.status}
-                </div>
-                <div style={{ textAlign: "center", marginTop: "6px", fontSize: "10px", opacity: 0.7 }}>
-                  تأیید شده توسط صندوق‌دار
+
+                <div className="grid grid-cols-2 gap-2.5">
+                  <Button
+                    type="button"
+                    className="rounded-xl bg-slate-900 hover:bg-slate-800 dark:bg-white dark:text-slate-900 dark:hover:bg-slate-200 font-bold gap-2 h-11"
+                    onClick={() => printCustomerReceipt(selected)}
+                  >
+                    <Printer size={16} />
+                    چاپ فاکتور مشتری
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    className="rounded-xl font-bold gap-2 h-11 border-black/15 dark:border-white/15"
+                    onClick={() => printKitchenReceipt(selected)}
+                  >
+                    <ChefHat size={16} />
+                    فیش آشپزخانه
+                  </Button>
                 </div>
               </div>
             )}
-          </div>
-        </div>
+          </DialogContent>
+        </Dialog>
       </div>
     </div>
   );
