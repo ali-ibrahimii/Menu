@@ -126,7 +126,7 @@
 - `branch_id`: شناسهٔ شعبهٔ فعال مشتری.
 - `customer_name`، `customer_phone`، `order_type` (`dine_in` / `delivery` / `inter_city`)، `table_number`، `delivery_address`، `inter_city_city`.
 - `total_price` (جمع جزء)، `delivery_fee` (هزینهٔ ارسال)، `final_price` (مبلغ نهایی).
-- `status: "pending"`، `payment_method` (`cash` / `online`)، `payment_status: "unpaid"`، `is_printed: false`.
+- `status: "pending"`، `payment_method` (`cash` / `online`)، `payment_status: "pending"`، `is_printed: false`.
 - `notes`: یادداشت کلی مشتری.
 - `items`: اسنپ‌شات JSON از تمام ردیف‌های سبد در لحظهٔ ثبت (`serializeOrderItems`)؛ به این ترتیب اگر مدیر بعداً قیمت غذایی را در منو تغییر دهد، **فاکتور سفارش‌های قبلی تغییر نمی‌کند**.
 

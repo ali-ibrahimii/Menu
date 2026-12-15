@@ -250,7 +250,9 @@ export default function CheckoutPage() {
             className="mb-5 flex items-start gap-3 rounded-2xl border border-red-500/20 bg-red-500/5 p-4 text-sm font-bold text-red-600 dark:border-red-400/20 dark:bg-red-400/10 dark:text-red-300"
           >
             <span className="mt-0.5">⚠️</span>
-            <span className="flex-1">{submitError}</span>
+            <span className="flex-1" dir="auto">
+              {submitError}
+            </span>
           </div>
         )}
 
