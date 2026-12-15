@@ -229,15 +229,23 @@ export async function submitOrder({
     customer_name: form.customerName.trim(),
     customer_phone: form.phone.trim() || null,
     order_type: form.orderType,
-    table_number: form.tableNumber.trim() || null,
-    delivery_address: form.deliveryAddress.trim() || null,
-    inter_city_city: form.interCityCity.trim() || null,
+    table_number:
+      form.orderType === "dine_in" ? form.tableNumber.trim() || null : null,
+    delivery_address:
+      form.orderType === "dine_in"
+        ? null
+        : form.deliveryAddress.trim() || null,
+    inter_city_city:
+      form.orderType === "inter_city"
+        ? form.interCityCity.trim() || null
+        : null,
     total_price: totals.subtotal,
     delivery_fee: totals.deliveryFee,
     final_price: totals.finalPrice,
     status: "pending",
     payment_method: form.paymentMethod,
-    payment_status: "unpaid",
+    // مقدار مجاز در constraint دیتابیس (orders_payment_status_check): "pending" (نه "unpaid")
+    payment_status: "pending",
     notes: form.notes.trim() || null,
     is_printed: false,
     branch_id: branchId ?? null,

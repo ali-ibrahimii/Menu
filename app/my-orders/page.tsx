@@ -491,7 +491,7 @@ export default function MyOrdersPage() {
                       {order.payment_method === "online"
                         ? t("checkoutOnline")
                         : t("checkoutCash")}{" "}
-                      • {order.payment_status}
+                      • {statusLabel(order.payment_status)}
                     </span>
                     <span className="truncate">
                       {order.notes

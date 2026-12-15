@@ -2,11 +2,39 @@
 
 import React from "react";
 
+type ReceiptItem = {
+  name_fa?: string;
+  price: number;
+  quantity: number;
+  is_store_item?: boolean;
+  variant_label_fa?: string | null;
+  notes?: string | null;
+};
+
+type ReceiptOrder = {
+  id?: string;
+  created_at?: string;
+  customer_name?: string;
+  customer_phone?: string | null;
+  order_type?: string;
+  table_number?: string | null;
+  delivery_address?: string | null;
+  inter_city_city?: string | null;
+  payment_method?: string;
+  payment_status?: string;
+  total_price?: number;
+  delivery_fee?: number;
+  final_price?: number;
+  notes?: string | null;
+  items?: ReceiptItem[];
+};
+
 // رسید 80mm برای پرینتر حرارتی — پشتیبانی از محصولات رستوران و محصولات فروشگاهی وزنی + ارسال بین‌شهری
-export function Receipt80mm({ order }: { order: any }) {
-  const hasShopItems = (order.items || []).some(
-    (item: any) => item.is_store_item,
-  );
+export function Receipt80mm({ order }: { order: ReceiptOrder }) {
+  const hasShopItems = (order.items || []).some((item) => item.is_store_item);
+  const formattedDate = order.created_at
+    ? new Date(order.created_at).toLocaleString("fa-IR")
+    : "";
 
   return (
     <div
@@ -36,9 +64,11 @@ export function Receipt80mm({ order }: { order: any }) {
           رستوران و فروشگاه وطندار
         </div>
         <div style={{ fontSize: "10px" }}>VATANDAR RESTAURANT &amp; SHOP</div>
-        <div style={{ fontSize: "10px", marginTop: "4px" }}>
-          {new Date(order.created_at || Date.now()).toLocaleString("fa-IR")}
-        </div>
+        {formattedDate && (
+          <div style={{ fontSize: "10px", marginTop: "4px" }}>
+            {formattedDate}
+          </div>
+        )}
         <div style={{ fontSize: "10px" }}>
           شماره: #{order.id?.slice(0, 8)?.toUpperCase()}
         </div>
@@ -67,7 +97,16 @@ export function Receipt80mm({ order }: { order: any }) {
         )}
         <div>
           پرداخت: {order.payment_method === "online" ? "آنلاین" : "نقدی"} -{" "}
-          {order.payment_status}
+          {order.payment_status === "paid"
+            ? "پرداخت شده"
+            : order.payment_status === "failed"
+              ? "ناموفق"
+              : order.payment_status === "refunded"
+                ? "بازگشت وجه"
+                : order.payment_status === "pending" ||
+                    order.payment_status === "awaiting_payment"
+                  ? "در انتظار پرداخت"
+                  : order.payment_status || "در انتظار پرداخت"}
         </div>
       </div>
 
@@ -79,7 +118,7 @@ export function Receipt80mm({ order }: { order: any }) {
           margin: "8px 0",
         }}
       >
-        {(order.items || []).map((item: any, i: number) => (
+        {(order.items || []).map((item, i) => (
           <div
             key={i}
             style={{
@@ -170,7 +209,7 @@ export function Receipt80mm({ order }: { order: any }) {
 }
 
 // تابع چاپ مطمئن — مشکل صفحه سفید را حل می‌کند
-export function printReceiptDirect(order: any) {
+export function printReceiptDirect(order: ReceiptOrder) {
   const html = document.getElementById("print-receipt-hidden")?.innerHTML;
   if (!html) {
     alert("رسید پیدا نشد");
