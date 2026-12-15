@@ -2,8 +2,12 @@
 
 import React from "react";
 
-// رسید 80mm برای پرینتر حرارتی - فقط inline style تا توی چاپ سفید نیاد
+// رسید 80mm برای پرینتر حرارتی — پشتیبانی از محصولات رستوران و محصولات فروشگاهی وزنی + ارسال بین‌شهری
 export function Receipt80mm({ order }: { order: any }) {
+  const hasShopItems = (order.items || []).some(
+    (item: any) => item.is_store_item,
+  );
+
   return (
     <div
       id="print-receipt"
@@ -29,13 +33,15 @@ export function Receipt80mm({ order }: { order: any }) {
         }}
       >
         <div style={{ fontWeight: "900", fontSize: "16px" }}>
-          رستوران وطندار
+          رستوران و فروشگاه وطندار
         </div>
-        <div style={{ fontSize: "10px" }}>VATANDAR RESTAURANT</div>
+        <div style={{ fontSize: "10px" }}>VATANDAR RESTAURANT &amp; SHOP</div>
         <div style={{ fontSize: "10px", marginTop: "4px" }}>
-          {new Date().toLocaleString("fa-IR")}
+          {new Date(order.created_at || Date.now()).toLocaleString("fa-IR")}
         </div>
-        <div style={{ fontSize: "10px" }}>شماره: {order.id?.slice(0, 8)}</div>
+        <div style={{ fontSize: "10px" }}>
+          شماره: #{order.id?.slice(0, 8)?.toUpperCase()}
+        </div>
       </div>
 
       {/* اطلاعات مشتری */}
@@ -46,9 +52,19 @@ export function Receipt80mm({ order }: { order: any }) {
           نوع:{" "}
           {order.order_type === "delivery"
             ? "بیرون‌بر 🛵"
-            : `داخل - میز ${order.table_number || "-"}`}
+            : order.order_type === "inter_city"
+              ? "ارسال به شهر دیگر 📦"
+              : `حضوری - میز ${order.table_number || "-"}`}
         </div>
+        {order.order_type === "inter_city" && order.inter_city_city && (
+          <div>شهر مقصد: {order.inter_city_city}</div>
+        )}
         {order.delivery_address && <div>آدرس: {order.delivery_address}</div>}
+        {hasShopItems && (
+          <div style={{ fontWeight: "bold", marginTop: "2px" }}>
+            ★ شامل محصولات فروشگاهی (وزنی)
+          </div>
+        )}
         <div>
           پرداخت: {order.payment_method === "online" ? "آنلاین" : "نقدی"} -{" "}
           {order.payment_status}
@@ -70,11 +86,19 @@ export function Receipt80mm({ order }: { order: any }) {
               display: "flex",
               justifyContent: "space-between",
               fontSize: "11px",
-              padding: "2px 0",
+              padding: "3px 0",
             }}
           >
             <span style={{ flex: 1 }}>
-              {item.name_fa} x{item.quantity}
+              {item.is_store_item ? "📦 " : "🍽️ "}
+              {item.name_fa}
+              {item.variant_label_fa ? ` (${item.variant_label_fa})` : ""} ×
+              {item.quantity}
+              {item.notes ? (
+                <div style={{ fontSize: "10px", opacity: 0.8 }}>
+                  یادداشت: {item.notes}
+                </div>
+              ) : null}
             </span>
             <span style={{ fontWeight: "bold" }}>
               {(item.price * item.quantity).toLocaleString()}
@@ -110,7 +134,7 @@ export function Receipt80mm({ order }: { order: any }) {
             {Number(
               order.final_price || order.total_price || 0,
             ).toLocaleString()}{" "}
-            ؋
+            تومان
           </span>
         </div>
       </div>
@@ -138,14 +162,14 @@ export function Receipt80mm({ order }: { order: any }) {
           fontSize: "10px",
         }}
       >
-        <div>با تشکر از شما</div>
+        <div>با تشکر از خرید شما</div>
         <div style={{ marginTop: "4px" }}>***</div>
       </div>
     </div>
   );
 }
 
-// تابع چاپ مطمئن - مشکل صفحه سفید رو حل میکنه
+// تابع چاپ مطمئن — مشکل صفحه سفید را حل می‌کند
 export function printReceiptDirect(order: any) {
   const html = document.getElementById("print-receipt-hidden")?.innerHTML;
   if (!html) {

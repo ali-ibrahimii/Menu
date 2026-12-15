@@ -134,17 +134,17 @@ const FoodCard = memo(function FoodCard({
           </h2>
 
           {hasIngredients && (
-            <p className="text-[12px] line-clamp-2 leading-4.5 ${theme.mutedText} mt-1">
+            <p className={`text-[12px] line-clamp-2 leading-4.5 ${theme.mutedText} mt-1`}>
               {ingredients}
             </p>
           )}
 
-          {food.is_store_item && (
+          {(food.is_store_item || isShopBranch) && (
             <Badge
               className="absolute top-2 right-2 z-10 bg-blue-500 text-white text-[9px] px-1.5 py-0.5 rounded-md shadow-md"
               variant="secondary"
             >
-              فروشگاهی 📦
+              {t("shopProduct")} 📦
             </Badge>
           )}
           <span className="text-[13px] font-bold text-emerald-600 dark:text-emerald-300 mt-1 inline-block">
